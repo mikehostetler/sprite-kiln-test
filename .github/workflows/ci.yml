@@ -1,0 +1,106 @@
+name: Kiln Elixir CI
+run-name: Kiln CI ${{ inputs.trial }} ${{ inputs.profile }}
+on:
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: One-time trial ID from Kiln
+        type: string
+        required: true
+      profile:
+        description: Use the repository goal or reduce the fork count
+        type: choice
+        options: [repo, economy]
+        default: repo
+permissions:
+  contents: read
+env:
+  TRIAL: ${{ inputs.trial }}
+  PROFILE: ${{ inputs.profile }}
+  ERL_FLAGS: "+S 2:2"
+jobs:
+  compile:
+    name: compile
+    runs-on: kiln-compile-${{ inputs.trial }}
+    timeout-minutes: 4
+    env:
+      ROLE: compile
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - id: plan
+        uses: ./.github/actions/run
+  evidence:
+    name: evidence
+    runs-on: kiln-evidence-${{ inputs.trial }}
+    timeout-minutes: 4
+    env:
+      ROLE: evidence
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run
+  test:
+    needs: compile
+    name: ${{ matrix.role }}
+    runs-on: kiln-${{ matrix.role }}-${{ inputs.trial }}
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { role: test-1, otp: '27', elixir: '1.18' }
+          - { role: test-2, otp: '28', elixir: '1.18' }
+          - { role: test-3, otp: '28', elixir: '1.19' }
+          - { role: test-4, otp: '29', elixir: '1.20' }
+    env:
+      ROLE: ${{ matrix.role }}
+      OTP: ${{ matrix.otp }}
+      ELIXIR_VERSION_REQUIRED: ${{ matrix.elixir }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - if: matrix.otp != '29'
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        env:
+          ImageOS: ubuntu24
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+          install-hex: false
+          install-rebar: false
+      - uses: ./.github/actions/run
+  check:
+    needs: compile
+    name: ${{ matrix.role }}
+    runs-on: kiln-${{ matrix.role }}-${{ inputs.trial }}
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ${{ fromJSON(needs.compile.outputs.checks) }}
+    env:
+      ROLE: ${{ matrix.role }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run
+  summary:
+    needs: [compile, evidence, test, check]
+    name: summary
+    runs-on: kiln-summary-${{ inputs.trial }}
+    timeout-minutes: 4
+    env:
+      ROLE: summary
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run
+      - run: echo "All four Elixir versions and seven quality checks passed." >> "$GITHUB_STEP_SUMMARY"

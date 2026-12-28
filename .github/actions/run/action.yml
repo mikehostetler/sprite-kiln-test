@@ -1,0 +1,23 @@
+name: Isolated Elixir check
+description: Verify the fork and execute one approved job
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      id: run
+      run: |
+        set -euo pipefail
+        test "$RUNNER_NAME" = "kiln-$ROLE-$TRIAL"
+        test "$(cat "$HOME/kiln-checkpoint")" = sprite-kiln-test-base
+        test ! -e "$HOME/kiln"
+        sprite-env connectors list | jq -e '.connections == []'
+        sprite-env discover | jq -e '.service_grants == [] and .service_grants_truncated == false'
+        marker="$HOME/kiln-job-marker"
+        test ! -e "$marker"
+        echo "$RUNNER_NAME" > "$marker"
+        bash test/pipeline.sh
+        test "$(cat "$marker")" = "$RUNNER_NAME"
+outputs:
+  checks:
+    description: Quality jobs for this run
+    value: ${{ steps.run.outputs.checks }}

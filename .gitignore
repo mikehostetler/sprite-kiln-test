@@ -1,0 +1,6 @@
+/_build/
+/deps/
+*.ez
+*.plt
+*.plt.*
+/cover/
